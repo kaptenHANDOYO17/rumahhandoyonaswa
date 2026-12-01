@@ -239,15 +239,37 @@ function keNonIndeks(g) {
 // yang sama, walau instancenya berbeda. Ini kuncinya supaya penggabungan bekerja —
 // sebelumnya dikunci pakai material.uuid, dan karena banyak material dibuat ulang
 // (bukan lewat cache M()), 91% perabot tidak pernah ikut digabung.
+// KELAS PERMUKAAN, bukan sidik warna.
+// Dulu kunci penggabungan memasukkan WARNA, jadi 663 rupa material yang berbeda
+// menghasilkan ratusan mesh terpisah. Sekarang warnanya dipindah ke tiap titik,
+// dan yang jadi kunci hanya sifat permukaannya: kasar/licin, logam/bukan,
+// bertekstur/polos. Hasilnya seluruh hiasan statis sedunia lebur jadi
+// segelintir mesh saja.
+const kasarKe = (r) => (r >= 0.7 ? 0.82 : r >= 0.45 ? 0.58 : 0.3);   // 3 kelompok kekasaran
 const sidikMaterial = (m) => [
-  m.type, m.color ? m.color.getHexString() : '-', m.roughness, m.metalness,
-  m.emissive ? m.emissive.getHexString() : '-', m.emissiveIntensity,
-  m.transparent, m.opacity, m.map ? m.map.uuid : '-', m.side, m.flatShading, m.vertexColors,
+  m.type, kasarKe(m.roughness ?? 0.8), (m.metalness ?? 0) > 0.3 ? 1 : 0,
+  m.map ? m.map.uuid : '-', m.side, m.flatShading,
 ].join('|');
+
+// material bersama per kelas permukaan — warnanya dibawa tiap titik
+const matStatis = new Map();
+function materialStatis(m) {
+  const k = sidikMaterial(m);
+  let v = matStatis.get(k);
+  if (!v) {
+    v = new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: kasarKe(m.roughness ?? 0.8),
+      metalness: (m.metalness ?? 0) > 0.3 ? 0.6 : 0,
+      map: m.map || null, side: m.side, flatShading: m.flatShading, vertexColors: true,
+    });
+    matStatis.set(k, v);
+  }
+  return v;
+}
 
 // Ukuran petak penggabungan (meter). Benda digabung per-petak supaya hasil
 // gabungannya tetap bisa dibuang dari layar saat berada di luar pandangan kamera.
-const PETAK = 30;
+const PETAK = 48;
 
 export function gabungStatis(scene, zona = null) {
   const kandidat = new Map();                       // sidik+petak → { m, geos[], objs[] }
@@ -267,21 +289,34 @@ export function gabungStatis(scene, zona = null) {
     const key = sidikMaterial(o.material) + '#' + Math.floor(p.x / PETAK) + ',' + Math.floor(p.z / PETAK);
     const slot = kandidat.get(key) || { m: o.material, geos: [], objs: [] };
     const g = keNonIndeks(o.geometry).clone(); g.applyMatrix4(o.matrixWorld);
+    const lamaWarna = g.getAttribute('color') || null;          // warna bawaan, kalau mesh ini sudah pernah dilebur
     for (const nama of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(nama)) g.deleteAttribute(nama);
+    if (o.material.vertexColors && lamaWarna) g.setAttribute('color', lamaWarna);
+    // Warna per titik.
+    // PENTING: mesh ini bisa saja SUDAH hasil peleburan sebelumnya (gabungGrup
+    // menjalankannya lebih dulu untuk perabot, dinding, panti, dan desa).
+    // Mesh seperti itu materialnya sengaja PUTIH dan warna aslinya ada di
+    // atribut 'color'. Kalau ditimpa dengan warna material, seluruh panti dan
+    // desa berubah jadi putih — persis yang sempat terjadi.
+    if (!(o.material.vertexColors && lamaWarna)) {
+      const nT = g.attributes.position.count, c = o.material.color, wr = new Float32Array(nT * 3);
+      for (let i = 0; i < nT; i++) { wr[i * 3] = c.r; wr[i * 3 + 1] = c.g; wr[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(wr, 3));
+    }
     slot.geos.push(g); slot.objs.push(o); kandidat.set(key, slot);
   });
   let digabung = 0;
   for (const [, slot] of kandidat) {
     if (slot.geos.length < 4) { for (const g of slot.geos) g.dispose(); continue; }
     const total = {}; const punyaUV = slot.geos.every((g) => g.attributes.uv), punyaN = slot.geos.every((g) => g.attributes.normal);
-    for (const nama of ['position', ...(punyaN ? ['normal'] : []), ...(punyaUV ? ['uv'] : [])]) total[nama] = slot.geos.reduce((a, g) => a + g.attributes[nama].array.length, 0);
+    for (const nama of ['position', ...(punyaN ? ['normal'] : []), ...(punyaUV ? ['uv'] : []), 'color']) total[nama] = slot.geos.reduce((a, g) => a + g.attributes[nama].array.length, 0);
     const buf = {}; for (const nama in total) buf[nama] = { arr: new Float32Array(total[nama]), off: 0, it: slot.geos[0].attributes[nama].itemSize };
     for (const g of slot.geos) for (const nama in buf) { const a = g.attributes[nama].array; buf[nama].arr.set(a, buf[nama].off); buf[nama].off += a.length; }
     for (const g of slot.geos) g.dispose();
     const geo = new THREE.BufferGeometry();
     for (const nama in buf) geo.setAttribute(nama, new THREE.BufferAttribute(buf[nama].arr, buf[nama].it));
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, slot.m);
+    const mesh = new THREE.Mesh(geo, materialStatis(slot.m));
     const c = geo.boundingSphere ? geo.boundingSphere.center : { x: 0, z: 0 };
     const dekatRumah = Math.abs(c.x) < 26 && c.z > -16 && c.z < 24;
     mesh.castShadow = dekatRumah;                      // hiasan jauh tidak ikut menghitung bayangan
@@ -337,11 +372,11 @@ export function setDetailDunia(D, scene, level) {
 // warnanya dibawa tiap titik. Satu kursi yang tadinya 12 mesh jadi 1.
 const matTitik = new Map();
 function materialTitik(m) {
-  const kunci = [m.type, m.roughness, m.metalness, m.map ? m.map.uuid : '-', m.side, m.flatShading].join('|');
+  const kunci = kelasPermukaan(m);
   let v = matTitik.get(kunci);
   if (!v) {
     v = new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: m.roughness, metalness: m.metalness,
+      color: 0xffffff, roughness: kasarKe(m.roughness ?? 0.8), metalness: (m.metalness ?? 0) > 0.3 ? 0.6 : 0,
       map: m.map || null, side: m.side, flatShading: m.flatShading, vertexColors: true,
     });
     matTitik.set(kunci, v);
@@ -349,7 +384,9 @@ function materialTitik(m) {
   return v;
 }
 // kelas permukaan: dua material boleh dilebur jadi satu mesh kalau hanya warnanya yang beda
-const kelasPermukaan = (m) => [m.type, m.roughness, m.metalness, m.map ? m.map.uuid : '-', m.side, m.flatShading].join('|');
+// kekasaran dikelompokkan (sama seperti gabungan statis), supaya satu perabot
+// tidak pecah jadi 3-4 mesh hanya karena kayunya 0,65 dan kainnya 0,7
+const kelasPermukaan = (m) => [m.type, kasarKe(m.roughness ?? 0.8), (m.metalness ?? 0) > 0.3 ? 1 : 0, m.map ? m.map.uuid : '-', m.side, m.flatShading].join('|');
 
 export function gabungGrup(grup) {
   if (!grup || !grup.children || !grup.children.length) return 0;

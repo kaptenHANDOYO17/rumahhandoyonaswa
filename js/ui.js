@@ -320,7 +320,10 @@ export class UI {
   toast(m, type = 'info', big = false) {
     const box = $('.toasts', this.root);
     const el = h('div', `toast ${type} ${big ? 'big' : ''}`, esc(m)); box.prepend(el);
-    while (box.children.length > 5) box.lastChild.remove();
+    // Di layar pendek (HP melintang) tumpukan 5 pemberitahuan menutupi
+    // hampir seluruh pemandangan. Dibatasi 2 saja di sana.
+    const maks = window.innerHeight < 520 ? 2 : 5;
+    while (box.children.length > maks) box.lastChild.remove();
     setTimeout(() => el.classList.add('out'), big ? 6500 : 4200); setTimeout(() => el.remove(), big ? 7000 : 4700);
     if (type === 'bad') this.sfx('bad'); else if (big) this.sfx('good');
   }

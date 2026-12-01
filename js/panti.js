@@ -123,8 +123,27 @@ const papanTex = (judul, sub) => {
   const grd = g.createLinearGradient(0, 0, 0, 256); grd.addColorStop(0, '#1b5e4a'); grd.addColorStop(1, '#0f3d31');
   g.fillStyle = grd; g.fillRect(0, 0, 1024, 256);
   g.strokeStyle = '#f3d27a'; g.lineWidth = 6; g.strokeRect(14, 14, 996, 228);
-  g.fillStyle = '#ffd98a'; g.font = 'bold 74px "Baloo 2", sans-serif'; g.textAlign = 'center'; g.fillText(judul, 512, 108);
-  g.fillStyle = '#cfe8dc'; g.font = '600 38px sans-serif'; g.fillText(sub, 512, 176);
+  // Ukuran huruf MENYESUAIKAN lebar papan. Dulu dipatok 74px, dan
+  // "PANTI ASUHAN HARAPAN BUNDA" (26 huruf) jadi lebih lebar dari kanvasnya —
+  // di layar yang terbaca cuma "NTI ASUHAN HARAPAN BUN". Sekarang diukur dulu,
+  // lalu dikecilkan sampai muat, berapa pun panjang tulisannya.
+  const muatkan = (teks, maks, awal, tebal, keluarga) => {
+    let px = awal;
+    for (let i = 0; i < 40; i++) {
+      g.font = `${tebal} ${px}px ${keluarga}`;
+      if (g.measureText(teks).width <= maks) break;
+      px -= 2;
+      if (px < 10) break;
+    }
+    return px;
+  };
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#ffd98a';
+  muatkan(judul, 940, 74, 'bold', '"Baloo 2", system-ui, sans-serif');
+  g.fillText(judul, 512, 108);
+  g.fillStyle = '#cfe8dc';
+  muatkan(sub, 940, 38, '600', 'system-ui, sans-serif');
+  g.fillText(sub, 512, 176);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 };
 

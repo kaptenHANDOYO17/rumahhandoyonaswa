@@ -644,9 +644,9 @@ body.ada-modal .kam, body.ada-modal .bidik { display: none !important; }
   .spacer { flex: 1 1 auto; min-width: 0; }
   .speeds { flex: 0 0 auto; }
   .clock { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-  .clock-date { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clock-season { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
   .clock { padding: 3px 9px; } .clock-time { font-size: 17px; }
-  .clock-date { font-size: 9.5px; }
+  .clock-season { font-size: 9.5px; }
   .speeds button { min-width: 30px; height: 30px; }
   .money { font-size: 14px; padding: 0 8px; } .money small { font-size: 9px; }
   .iconbtn { width: 38px; }
@@ -675,3 +675,60 @@ body.ada-modal .kam, body.ada-modal .bidik { display: none !important; }
 .cttTolong em { display: block; margin-top: 2px; font-style: normal; font-size: 19px; font-weight: 800; letter-spacing: .01em; }
 .cttTolong em b { font-size: 21px; color: var(--text); }
 .cttTolong span { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+
+/* ================================================================
+   HP DIPEGANG MELINTANG (lanskap)
+   Layarnya lebar tapi sangat pendek (±390px). Tata letak tegak tidak muat:
+   bar atas membungkus jadi dua baris, kartu keluarga memakan 2/3 layar, dan
+   pemandangan rumahnya tinggal secuil. Di sini susunannya dibalik — deret
+   aksi kembali ke tepi kanan (memanfaatkan lebar), kartu keluarga jadi satu
+   lajur tipis di kiri bawah, dan yang tidak penting disembunyikan.
+   ================================================================ */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  /* deret aksi: kembali berdiri di tepi kanan, bisa digeser ke atas-bawah */
+  .modes {
+    position: fixed; right: 0; left: auto; top: 0; bottom: 0;
+    flex-direction: column; flex-wrap: nowrap;
+    width: 68px; gap: 5px;
+    padding: 6px 7px calc(6px + env(safe-area-inset-bottom)) 7px;
+    overflow-y: auto; overflow-x: hidden;
+    background: linear-gradient(270deg, rgba(10,14,18,.95) 0%, rgba(10,14,18,.8) 62%, rgba(10,14,18,0) 100%);
+  }
+  .modes button { width: 54px; min-height: 46px; padding: 5px 0 4px; font-size: 18px; }
+  .modes button span { display: none; }
+
+  /* kartu keluarga: tipis, di kiri bawah, tidak menutupi tengah layar */
+  .panel {
+    left: 8px; right: auto; width: min(340px, 46vw);
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    max-height: 52vh; padding-right: 0;
+  }
+  .tabc { max-height: 30vh; }
+
+  /* bar atas: satu baris rapat, yang panjang dipotong rapi */
+  .topbar { flex-wrap: nowrap; gap: 4px; padding: 4px 76px 0 6px; align-items: flex-start; }
+  .fam { display: none !important; }            /* "Lv 6 · Keluarga Idaman" -> ada di menu */
+  .net { display: none !important; }            /* status server -> ada di menu */
+  .simpan { display: none !important; }
+  .clock { padding: 2px 8px; } .clock-time { font-size: 15px; }
+  .speeds button { min-width: 28px; height: 28px; }
+  .money { font-size: 13px; padding: 0 7px; } .money small { display: none; }
+  .iconbtn { width: 34px; }
+
+  /* pemberitahuan: menepi ke kanan atas, tidak menutupi tengah layar */
+  .toasts { top: 42px; left: auto; right: 76px; transform: none;
+    width: min(380px, 44vw); align-items: flex-end; }
+  .toast { font-size: 12px; line-height: 1.45; padding: 6px 10px; }
+  .toast.big { font-size: 12.5px; }
+  /* jam: di layar sependek ini cukup hari + jamnya saja.
+     Baris musim/suhu ("5 Januari 2026 · -4°C") yang membuat bar atas jadi
+     dua baris disembunyikan — tanggal lengkapnya tetap ada di kalender. */
+  .clock-season { display: none !important; }
+  .clock-day { font-size: 9.5px !important; }
+  .clock-time { font-size: 15px !important; line-height: 1.05; }
+
+  /* tombol HP menempel di kanan, sebelum deret aksi */
+  .phoneBtn { right: 76px !important; bottom: 8px !important; top: auto !important; left: auto !important; width: 42px; height: 42px; font-size: 19px; }
+
+  .buy, .chat { left: 8px; right: 78px; bottom: calc(6px + env(safe-area-inset-bottom)); }
+}

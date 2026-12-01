@@ -142,7 +142,14 @@ export class Game {
     for (const g of lebur) { if (!g || !g.traverse) continue; try { this.dalamDigabung += gabungGrup(g); } catch (e) { /* biarkan apa adanya */ } }
     this.statisDigabung = gabungStatis(this.scene);        // satukan hiasan statis → draw call turun drastis
     this.duniaFX = buildDunia(this.scene); this.satwaFX = buildSatwa(this.scene);
-    this.bayanganDimatikan = matikanBayanganJauh(this.scene);   // bayangan hanya dihitung di sekitar rumah this.svcFX = buildServiceFX(this); this.texCache = new Map(); this.typeOf = (t) => TYPES[t];
+    this.bayanganDimatikan = matikanBayanganJauh(this.scene);   // bayangan hanya dihitung di sekitar rumah
+    // Tiga baris di bawah ini dulu tertelan komentar di atas, jadi TIDAK PERNAH
+    // dijalankan: akibatnya lukisan tidak pernah memunculkan gambarnya
+    // (texCache kosong -> paintingTex melempar galat tiap frame), efek layanan
+    // tidak pernah dibangun, dan typeOf tidak ada.
+    this.svcFX = buildServiceFX(this);
+    this.texCache = new Map();
+    this.typeOf = (t) => TYPES[t];
     this.objMeshes = new Map(); this.dirtMeshes = new Map();
     this.models = {};
     this.ensureModels();
@@ -281,10 +288,17 @@ export class Game {
     // 6 — seberapa sering hiasan dunia diperbarui
     this.jedaVisual = [0.08, 0.1, 0.16, 0.25][t];
 
-    if (lama !== t && !diam && this.ui && this.ui.toast) {
-      const nama = ['penuh', 'sedang', 'hemat', 'super ringan'][t];
-      if (t > lama) this.ui.toast(`Grafis diturunkan otomatis ke "${nama}" supaya gerakannya lancar. Bisa diatur sendiri lewat ☰ → Grafis.`, 'info');
-      else this.ui.toast(`Perangkatmu sanggup lebih — grafis dinaikkan ke "${nama}" ✨`, 'good');
+    // Penyesuaian grafis TIDAK diumumkan. Saat baru masuk, penjaga biasanya
+    // turun beberapa taraf berturut-turut dalam hitungan detik — kalau tiap
+    // langkahnya memunculkan pemberitahuan, layar penuh tulisan dan pemain
+    // malah mengira ada yang rusak. Tarafnya selalu bisa dilihat & diubah
+    // lewat ☰ → Grafis; cukup disebut sekali saja, dan hanya kalau
+    // perangkatnya memang sampai mentok di taraf paling ringan.
+    if (!diam && t === 3 && lama < 3 && !this._pernahBilangRingan && this.ui && this.ui.toast) {
+      this._pernahBilangRingan = true;
+      setTimeout(() => {
+        try { this.ui.toast('Grafis disetel ke mode paling ringan supaya gerakannya lancar di perangkat ini. Bisa diubah lewat ☰ → Grafis.', 'info'); } catch (e) { /* abaikan */ }
+      }, 4000);
     }
     try { this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); }); } catch (e) { /* abaikan */ }
   }
@@ -403,6 +417,7 @@ export class Game {
       const night = this.isNight(); const t = performance.now() / 1000;
       if (!W.diBawah) { updateTown(this.town, this.hh, night, t); updateSeasonFX(this.seasonFX, this, dt, t); updateServiceFX(this.svcFX, this, dt, t); updateRomanceFX(this); updatePadang(this.padangFX, this, night, t, dt); updatePolish(this.polishFX, this, dt, t, night); updateSawah(this.sawahFX, this, dt, t, night); updateDunia(this.duniaFX, this, dt, t, night); updatePanti(this.pantiFX, this, dt, t, night); updateSatwa(this.satwaFX, this, dt, t, night); updateElegan(this.eleganFX, this, dt, t, night); }
       updateBawah(this.bawahFX, this, dt, t); this.updateArt(night);
+      this.hematTokohLuar();     // sesudah mereka menata diri, baru dibatasi
       for (const o of W.objects) { const g = this.objMeshes.get(o.id); if (g) try { if (isPetType(o.type)) updatePetVisual(g, o, t); else updateObjectVisual(g, o, W, night, t); } catch (e) { /* abaikan */ } }
       this.visT = 0;
     }
@@ -615,6 +630,35 @@ export class Game {
     W.glassMat.emissiveIntensity = night && pw ? 0.55 : 0;
     W.rain.visible = w.weather === 'hujan' || w.weather === 'badai';
     this.renderer.toneMappingExposure = 0.95 + (1 - dayF) * 0.25;
+  }
+
+  // Tokoh yang BUKAN aktor game — 10 anak panti, 2 pengasuh, 10 petani sawah,
+  // dan pedagang keliling — dibuat langsung oleh pembangun pemandangannya,
+  // jadi dulu mereka tidak pernah ikut dibatasi sama sekali. Padahal merekalah
+  // penyumbang mesh terbesar: 23 tokoh x belasan mesh, digambar terus-menerus
+  // walau pemain sedang di dalam rumah dan tak satu pun terlihat.
+  hematTokohLuar() {
+    const cx = this.camera.position.x, cz = this.camera.position.z;
+    const batasD = this.batasJarakTokoh || 50;
+    const batasN = this.taraf >= 3 ? 4 : this.taraf === 2 ? 8 : 99;
+    const kelompok = [
+      ...(this.pantiFX ? [this.pantiFX.anak || [], this.pantiFX.dewasa || []] : []),
+      ...(this.sawahFX ? [this.sawahFX.petani || []] : []),
+    ];
+    for (const daftar of kelompok) {
+      const calon = [];
+      for (const o of daftar) {
+        if (!o || !o.m || !o.m.root) continue;
+        const d = Math.hypot((o.x ?? o.m.root.position.x) - cx, (o.z ?? o.m.root.position.z) - cz);
+        calon.push({ o, d });
+      }
+      calon.sort((a, b) => a.d - b.d);
+      for (let i = 0; i < calon.length; i++) {
+        const boleh = calon[i].d <= batasD && i < batasN;
+        const R = calon[i].o.m.root;
+        if (!boleh && R.visible) R.visible = false;    // hanya membatasi; aturan malam mereka tetap dipakai
+      }
+    }
   }
 
   // ---------------- hemat lampu ----------------
