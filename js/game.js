@@ -158,6 +158,7 @@ export class Game {
     window.addEventListener('resize', () => this.resize());
     this.lastGrass = -1; this.visT = 0; this.netT = 0; this.saveT = 0;
     try { terapkanElegan(this.eleganFX, this); } catch (e) { /* abaikan */ }
+    this.siapkanPenjaga();                 // mulai dari taraf yang pas, lalu sesuaikan sendiri
     this.renderer.setAnimationLoop(() => this.frame());
   }
   actors() { return [...Object.values(this.hh.sims), ...Object.values(this.hh.others || {})]; }
@@ -198,6 +199,96 @@ export class Game {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.renderer.setSize(w, h);
   }
+  // ================================================================
+  //  PENJAGA LAJU — "mode super ringan" yang mengatur dirinya sendiri
+  //
+  //  Tidak ada cara menebak kekuatan HP seseorang dari merek atau ukuran
+  //  layarnya. Jadi jangan ditebak: ukur saja laju gambar yang sebenarnya,
+  //  lalu turunkan detail sampai lancar — dan naikkan lagi kalau ternyata
+  //  perangkatnya sanggup.
+  //
+  //  Taraf 0 penuh · 1 sedang · 2 hemat · 3 super ringan
+  //  Yang dikorbankan lebih dulu selalu yang paling tidak terasa:
+  //  pemandangan jauh, serangga, hujan, bayangan — bukan rumah dan
+  //  bukan orangnya.
+  // ================================================================
+  siapkanPenjaga() {
+    const hp = !!(this.quality && this.quality.low);
+    this.taraf = hp ? 2 : 0;                 // HP mulai dari hemat, laptop dari penuh
+    this.tarafDasar = this.taraf;            // batas atas: jangan naik melebihi ini di HP
+    this._lajuT = performance.now(); this._lajuN = 0;
+    this._lambat = 0; this._lancar = 0;
+    this.terapkanTaraf(this.taraf, true);
+  }
+
+  jagaLaju(now) {
+    if (this.taraf == null) return;
+    this._lajuN++;
+    const lewat = now - this._lajuT;
+    if (lewat < 1000) return;                       // dinilai per satu detik
+    const fps = (this._lajuN * 1000) / lewat;
+    this._lajuT = now; this._lajuN = 0;
+    this.fpsTerakhir = Math.round(fps);
+    if (this._kunciTaraf) return;                   // pemain memilih sendiri lewat menu
+
+    if (fps < 26) { this._lambat++; this._lancar = 0; } 
+    else if (fps > 52) { this._lancar++; this._lambat = 0; }
+    else { this._lambat = 0; this._lancar = 0; }
+
+    // dua detik berturut-turut tersendat -> turunkan satu taraf
+    if (this._lambat >= 2 && this.taraf < 3) {
+      this._lambat = 0; this.terapkanTaraf(this.taraf + 1);
+      return;
+    }
+    // enam detik berturut-turut lega -> naikkan lagi, tapi jangan melebihi dasar
+    if (this._lancar >= 6 && this.taraf > this.tarafDasar) {
+      this._lancar = 0; this.terapkanTaraf(this.taraf - 1);
+    }
+  }
+
+  terapkanTaraf(t, diam = false) {
+    t = Math.max(0, Math.min(3, t));
+    const lama = this.taraf; this.taraf = t;
+    const r = this.renderer;
+
+    // 1 — jumlah piksel yang digambar. Ini pengaruh terbesar di HP.
+    const dpr = window.devicePixelRatio || 1;
+    r.setPixelRatio(Math.min(dpr, [2, 1.5, 1.15, 1][t]));
+
+    // 2 — bayangan: paling mahal kedua
+    const bayangan = t <= 1;
+    r.shadowMap.enabled = bayangan;
+    if (this.W.sun) this.W.sun.castShadow = bayangan;
+
+    // 3 — pemandangan jauh, kabut, jarak pandang kamera
+    try { setDetailDunia(this.duniaFX, this.scene, Math.min(2, t)); } catch (e) { /* abaikan */ }
+    this.camera.far = [600, 320, 150, 90][t]; this.camera.updateProjectionMatrix();
+    if (this.W.fog) this.W.fog.far = [420, 260, 130, 80][t];
+
+    // 4 — hiasan hidup yang murni pemanis: serangga, kupu-kupu, burung,
+    //     kilau musim, asap. Di taraf 3 dimatikan seluruhnya.
+    const hiasan = t < 3;
+    for (const fx of [this.satwaFX, this.polishFX, this.seasonFX]) {
+      if (fx && fx.root) fx.root.visible = hiasan;
+    }
+    if (this.W.rain && t >= 3) this.W.rain.visible = false;
+    if (this.W.clouds) for (const c of this.W.clouds) if (c) c.visible = t < 2;
+
+    // 5 — berapa banyak orang yang digambar utuh sekaligus
+    this.batasTokoh = [99, 99, 10, 6][t];
+    this.batasJarakTokoh = [60, 50, 30, 20][t];
+
+    // 6 — seberapa sering hiasan dunia diperbarui
+    this.jedaVisual = [0.08, 0.1, 0.16, 0.25][t];
+
+    if (lama !== t && !diam && this.ui && this.ui.toast) {
+      const nama = ['penuh', 'sedang', 'hemat', 'super ringan'][t];
+      if (t > lama) this.ui.toast(`Grafis diturunkan otomatis ke "${nama}" supaya gerakannya lancar. Bisa diatur sendiri lewat ☰ → Grafis.`, 'info');
+      else this.ui.toast(`Perangkatmu sanggup lebih — grafis dinaikkan ke "${nama}" ✨`, 'good');
+    }
+    try { this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); }); } catch (e) { /* abaikan */ }
+  }
+
   setQuality(low) {
     this.quality.low = low; this.quality.shadows = !low;
     this.setDetail(this.quality.detail != null ? this.quality.detail : (low ? 1 : 0));
@@ -281,7 +372,16 @@ export class Game {
     if (/pov|kamera/i.test(di) && this.pov) { try { keluarPOV(this); } catch (x) { this.pov = false; this.controls.enabled = true; } }
   }
   frameDalam() {
-    const now = performance.now(); const raw = Math.min(0.5, Math.max(0, (now - this.lastT) / 1000)); const dt = Math.min(0.05, raw); this.lastT = now;
+    const now = performance.now();
+    // Dulu di sini dipakai batas 0,5 detik. Akibatnya kalau satu frame tersendat
+    // (misal 0,5 dtk), simulasinya dikejar 10-11 kali SEKALIGUS di frame itu —
+    // frame itu jadi makin berat, frame berikutnya makin tersendat, dan
+    // seterusnya. Itulah "ngelag lalu delay" yang terasa: lingkaran setan.
+    // Sekarang dibatasi 0,1 detik: paling banyak 2 langkah per frame. Waktu
+    // dunia memang melambat sedikit saat perangkat kewalahan, tapi gambarnya
+    // tetap lancar — dan itu yang terasa oleh pemain.
+    const raw = Math.min(0.1, Math.max(0, (now - this.lastT) / 1000));
+    const dt = Math.min(0.05, raw); this.lastT = now;
     const hh = this.hh, W = hh.world;
     // simulasi dunia juga dibungkus: kalau satu kejadian gagal, dunia tetap berjalan
     try {
@@ -299,7 +399,7 @@ export class Game {
     this.updateLighting(dt);
     this.updateWalls(dt);
     this.visT += dt;
-    if (this.visT > 0.08) {
+    if (this.visT > (this.jedaVisual || 0.08)) {
       const night = this.isNight(); const t = performance.now() / 1000;
       if (!W.diBawah) { updateTown(this.town, this.hh, night, t); updateSeasonFX(this.seasonFX, this, dt, t); updateServiceFX(this.svcFX, this, dt, t); updateRomanceFX(this); updatePadang(this.padangFX, this, night, t, dt); updatePolish(this.polishFX, this, dt, t, night); updateSawah(this.sawahFX, this, dt, t, night); updateDunia(this.duniaFX, this, dt, t, night); updatePanti(this.pantiFX, this, dt, t, night); updateSatwa(this.satwaFX, this, dt, t, night); updateElegan(this.eleganFX, this, dt, t, night); }
       updateBawah(this.bawahFX, this, dt, t); this.updateArt(night);
@@ -307,12 +407,12 @@ export class Game {
       this.visT = 0;
     }
     // hujan
-    if (this.W.rain.visible) {
+    if (this.W.rain.visible && this.taraf < 3) {
       const a = this.W.rain.geometry.attributes.position; const tg = this.controls.target;
       for (let i = 0; i < a.count; i++) { let y = a.getY(i) - dt * 22; if (y < 0) y = 25; a.setY(i, y); }
       a.needsUpdate = true; this.W.rain.position.set(tg.x, 0, tg.z);
     }
-    for (const c of this.W.clouds) { c.position.x += dt * 0.8; if (c.position.x > 190) c.position.x = -190; }
+    if (this.taraf < 2) for (const c of this.W.clouds) { c.position.x += dt * 0.8; if (c.position.x > 190) c.position.x = -190; }
     this.W.vendor.visible = !!W.vendor;
     if (W.vendor) this.W.vendor.userData.npc.update(dt, Math.sin(performance.now() / 900) > 0.6 ? 'wave' : 'idle');
     if (this.buy) this.updateGhost();
@@ -333,6 +433,7 @@ export class Game {
     }
     this.saveT += dt; if (this.saveT > 6) { this.saveT = 0; this.save(false); }
     this.ulangT = (this.ulangT || 0) + dt; if (this.ulangT > 45) { this.ulangT = 0; if (adaTunda()) kirimUlangTunda(); }
+    this.jagaLaju(now);
     try { this.ui.frame(dt); } catch (e) { this.laporGalat('tampilan', e); }
     if (this.ui.sound && this.ui.sound.update) this.ui.sound.update(this, dt);
   }
@@ -409,8 +510,27 @@ export class Game {
     c.target.set(m.x, 0, m.z); this.camera.position.copy(c.target).add(off);
   }
 
+  // Siapa saja yang boleh digambar utuh frame ini: yang terdekat dari kamera,
+  // sebanyak-banyaknya this.batasTokoh orang, dan tidak lebih jauh dari
+  // this.batasJarakTokoh meter. Dihitung sekali per frame.
+  pilihTokohDekat() {
+    const batasN = this.batasTokoh || 99, batasD = this.batasJarakTokoh || 50;
+    const cx = this.camera.position.x, cz = this.camera.position.z;
+    const calon = [];
+    for (const s of this.actors()) {
+      if (s.isPet || this.mySims.includes(s.name)) continue;
+      const d = Math.hypot(s.x - cx, s.z - cz);
+      if (d <= batasD) calon.push({ n: s.name, d });
+    }
+    calon.sort((a, b) => a.d - b.d);
+    const set = new Set();
+    for (let i = 0; i < Math.min(batasN, calon.length); i++) set.add(calon[i].n);
+    return set;
+  }
+
   updateSims(dt, mul) {
     const hh = this.hh;
+    this._tokohDekat = this.pilihTokohDekat();
     for (const s of this.actors()) {
       const n = s.name, m = this.models[n]; if (!m) continue;
       if (s.isPet) { const sc = petScale(hh, s); if (Math.abs(m.root.scale.x - sc) > 0.001) m.root.scale.setScalar(sc); m.labelH = (s.species === 'cat' ? 0.72 : 1.08) * sc; }
@@ -430,9 +550,10 @@ export class Game {
       m.setProp(s.species === 'capy' && s.hat > hh.world.time ? 'orange' : s.prop);
       // Tetangga yang jauh dari kamera tidak digambar dan tidak dianimasikan.
       // Keluarga sendiri & hewan peliharaan selalu tampil berapa pun jaraknya.
-      const batasJauh = this.q && this.q.low ? 26 : 50;
-      const jauh = !s.isPet && !this.mySims.includes(n)
-        && Math.hypot(s.x - this.camera.position.x, s.z - this.camera.position.z) > batasJauh;
+      // Selain jarak, ada BATAS JUMLAH: berapa pun ramainya, yang digambar utuh
+      // hanya sekian orang terdekat. Ini yang membuat beban punya atap —
+      // tanpa itu, satu kerumunan di depan rumah bisa menjatuhkan laju gambar.
+      const jauh = !s.isPet && !this.mySims.includes(n) && !this._tokohDekat.has(n);
       R.visible = !s.hidden && !jauh && (s.lvl || 0) <= this.viewLvl && !(this.pov && n === this.active)
         && (!hh.world.diBawah || (hh.world.diBawahSiapa || []).includes(n));
       m.ring.visible = n === this.active && !s.hidden;
@@ -502,7 +623,7 @@ export class Game {
   //  dan itulah yang paling membuat HP berat. Di sini lampu yang padam benar-benar
   //  dimatikan, dan di HP hanya beberapa lampu terdekat yang dibiarkan hidup.
   hematLampu() {
-    const W = this.W, hp = !!(this.q && this.q.low);
+    const W = this.W, hp = !!(this.quality && this.quality.low);
     const BATAS = hp ? 4 : 12;                 // lampu titik aktif paling banyak
     const semua = [];
     for (const L of W.interiorLights || []) if (L.light) semua.push(L.light);

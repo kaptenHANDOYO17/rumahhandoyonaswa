@@ -715,8 +715,8 @@ export class UI {
         <button class="btn ghost" data-a="ucap">🗣️ Suara obrolan: ${{ auto: this.ucapan.adaTTS ? 'suara asli' : 'celoteh', asli: 'suara asli', celoteh: 'celoteh', mati: 'mati' }[this.ucapan.mode]}</button>
         <button class="btn ghost" data-a="unstuck">🔧 Lepas macet: ${esc(this.g.active)}</button>
         <p class="muted small">Akun: ${Acct.session && Acct.session.user ? esc(Acct.session.user) : 'tanpa akun'} · Dunia <b>${esc(DUNIA)}</b> sebagai <b>${esc(this.g.peran || this.g.active)}</b> ${this.g.isHost ? '(kamu server)' : '(pasanganmu server)'}${this.g.simpanStatus ? ' · ☁️ ' + esc(this.g.simpanStatus) : ''}</p>
-        <button class="btn" data-a="gfx">${g.quality.low ? '🖥️ Grafis: ringan' : '🖥️ Grafis: tinggi'}</button>
-        <button class="btn ghost" data-a="detail">🌍 Detail desa: ${['penuh (semua hidup)', 'sedang', 'hemat (fokus rumah)'][g.quality.detail || 0]}</button>
+        <button class="btn" data-a="gfx">🖥️ Grafis: ${['penuh', 'sedang', 'hemat', 'super ringan'][g.taraf || 0]}${g._kunciTaraf ? '' : ' · otomatis'}</button>
+        <button class="btn ghost" data-a="detail">${g._kunciTaraf ? '🔓 Kembalikan ke otomatis' : '🔒 Kunci di taraf ini'}${g.fpsTerakhir ? ` · ${g.fpsTerakhir} fps` : ''}</button>
         <button class="btn ghost" data-a="exit">🚪 Keluar ke menu utama</button>
         <button class="btn ghost" data-close>Tutup</button></div>`);
     m.querySelector('.mbtns').onclick = (e) => {
@@ -738,8 +738,17 @@ export class UI {
       if (a.dataset.a === 'unstuck') { this.g.cmd({ c: 'unstuck' }); this.closeModal(); }
       if (a.dataset.a === 'tomenu') { this.g.save(true); try { this.g.net && this.g.net.send({ t: 'bye' }); } catch (e) { /* abaikan */ } setTimeout(() => { location.href = location.pathname; }, 600); }
       if (a.dataset.a === 'vol') { const v = [0.3, 0.55, 0.8, 1][([0.3, 0.55, 0.8, 1].indexOf(this.sound.vol) + 1) % 4]; this.sound.setVolume(v); this.openMenu(); }
-      if (a.dataset.a === 'gfx') { g.setQuality(!g.quality.low); this.openMenu(); }
-      if (a.dataset.a === 'detail') { const n = g.setDetail(((g.quality.detail || 0) + 1) % 3); this.toast(`Detail desa: ${['penuh', 'sedang', 'hemat'][g.quality.detail]}${n ? ` · ${n} benda jauh disembunyikan` : ''}`, 'info'); this.openMenu(); }
+      if (a.dataset.a === 'gfx') {
+        // memilih sendiri = mengunci; penjaga otomatis berhenti ikut campur
+        g._kunciTaraf = true; g.terapkanTaraf(((g.taraf || 0) + 1) % 4);
+        this.toast(`Grafis dikunci di "${['penuh', 'sedang', 'hemat', 'super ringan'][g.taraf]}". Tekan tombol di bawahnya untuk mengembalikan ke otomatis.`, 'info');
+        this.openMenu();
+      }
+      if (a.dataset.a === 'detail') {
+        g._kunciTaraf = !g._kunciTaraf;
+        this.toast(g._kunciTaraf ? 'Grafis dikunci — tidak akan berubah sendiri.' : 'Grafis kembali otomatis: akan turun sendiri kalau tersendat, dan naik lagi kalau perangkatmu sanggup.', 'info');
+        this.openMenu();
+      }
       if (a.dataset.a === 'exit') { this.g.save(true); try { this.g.net && this.g.net.send({ t: 'bye' }); } catch (e) { /* abaikan */ } setTimeout(() => { location.href = location.pathname; }, 700); }
     };
   }
