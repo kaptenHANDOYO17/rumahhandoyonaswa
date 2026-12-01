@@ -14,8 +14,9 @@ import { RelayNet } from './relay.js';
 import { siapkanTombol } from './pasang.js';
 import { SIM_NAMES } from './data.js';
 import {
-  Acct, DUNIA, PERAN, probe, auth, logout, cloud, masuk,
-  klaimPeran, lepasPeran, masukDunia, siapaDiDunia, muatDunia, beat, resetDunia, bacaLokal,
+  Acct, DUNIA, PERAN, probe, cloud,
+  pakaiPeran, peranTersimpan, lupakanPeran,
+  masukDunia, siapaDiDunia, muatDunia, beat, resetDunia, bacaLokal,
 } from './account.js';
 
 const $ = (s) => document.querySelector(s);
@@ -25,77 +26,52 @@ const quality = { low: mobile, shadows: !mobile, shadowSize: mobile ? 1024 : 204
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function showPane(p) { document.querySelectorAll('.lpane').forEach((x) => (x.hidden = x.dataset.p !== p)); status.textContent = ''; if (p === 'peran') renderPeran(); if (p === 'dunia') { renderDunia(); siapkanTombol(); } }
+function showPane(p) { document.querySelectorAll('.lpane').forEach((x) => (x.hidden = x.dataset.p !== p)); status.textContent = ''; if (p === 'dunia') { renderDunia(); siapkanTombol(); } }
 function setStatus(t, bad) { status.textContent = t; status.classList.toggle('bad', !!bad); }
 document.querySelectorAll('[data-pane]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
 
 // ---------------------------------------------------------------- awal
+//  TANPA LOGIN. Buka alamatnya -> pilih "aku siapa" sekali -> masuk.
+//  Tidak ada nama akun, tidak ada kata sandi, dan tidak ada satu pun langkah
+//  yang bisa menggagalkan masuk gara-gara server sedang tidak bisa dihubungi.
 (async () => {
-  setStatus('Memeriksa server…');
-  await probe(); setNetConfig(Acct.config);
-  $('#lDbInfo').textContent = Acct.db
-    ? '✅ Tersambung ke database cloud — satu dunia bersama, progres tersimpan otomatis dan bisa dilanjutkan dari laptop mana pun.'
-    : 'ℹ️ Database cloud belum diatur di server. Akun & progres disimpan di laptop ini saja (lihat PANDUAN-SETUP.md untuk mengaktifkan database).';
-  setStatus('');
   siapkanTombol();
-  if (masuk() && (Acct.session.local || Acct.db)) await lanjutSetelahMasuk(); else showPane('login');
+  const peran = peranTersimpan();
+  if (peran) { pakaiPeran(peran); showPane('dunia'); } else showPane('peran');
+  // Server hanya diperiksa di belakang layar. Kalau tidak ada, game tetap jalan
+  // penuh dari simpanan di perangkat ini.
+  probe().then(() => { setNetConfig(Acct.config); tampilkanSumber(); }).catch(() => {});
 })();
 
-async function lanjutSetelahMasuk() {
-  if (!Acct.peran) { try { await siapaDiDunia(); } catch (e) { /* abaikan */ } showPane(Acct.peran ? 'dunia' : 'peran'); }
-  else showPane('dunia');
+function tampilkanSumber() {
+  const el = $('#lSumber'); if (!el) return;
+  el.textContent = Acct.db ? '☁️ Progres juga dicadangkan ke cloud' : '💾 Progres tersimpan di perangkat ini';
 }
-async function doAuth(a) {
-  const u = $('#lUser').value, p = $('#lPin').value;
-  setStatus(a === 'register' ? 'Mendaftarkan akun…' : 'Masuk…');
-  try { await auth(a, u, p); setStatus(''); await lanjutSetelahMasuk(); } catch (e) { setStatus(e.message, true); }
-}
-$('#lLogin').addEventListener('click', () => doAuth('login'));
-$('#lReg').addEventListener('click', () => doAuth('register'));
-$('#lPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('login'); });
-document.querySelectorAll('.lOut').forEach((b) => b.addEventListener('click', () => { logout(); showPane('login'); }));
 
-// ---------------------------------------------------------------- pilih peran (sekali saja)
-async function renderPeran() {
-  const t = Acct.terisi || {};
-  for (const b of document.querySelectorAll('[data-peran]')) {
-    const p = b.dataset.peran; const pemilik = t[p];
-    const milikku = pemilik && pemilik === Acct.session.user;
-    b.classList.toggle('taken', !!pemilik && !milikku);
-    b.querySelector('.st').textContent = milikku ? '✅ ini akunmu' : pemilik ? `sudah dipakai: ${pemilik}` : 'masih kosong';
-  }
-  $('#lPeranInfo').textContent = 'Pilihan ini permanen: akun ini akan selalu masuk sebagai karakter itu, supaya tidak pernah tertukar.';
-}
-document.querySelectorAll('[data-peran]').forEach((b) => b.addEventListener('click', async () => {
-  setStatus(`Mendaftarkan kamu sebagai ${b.dataset.peran}…`);
-  try { await klaimPeran(b.dataset.peran); setStatus(''); showPane('dunia'); } catch (e) { setStatus(e.message, true); await siapaDiDunia(); renderPeran(); }
+// ---------------------------------------------------------------- pilih peran (sekali, tersimpan di perangkat)
+document.querySelectorAll('[data-peran]').forEach((b) => b.addEventListener('click', () => {
+  pakaiPeran(b.dataset.peran);
+  showPane('dunia');
 }));
 
 // ---------------------------------------------------------------- satu dunia
 async function renderDunia() {
-  $('#lAkun').textContent = `👋 ${Acct.session.user}${cloud() ? ' · ☁️ cloud' : ' · 💾 laptop ini'}`;
-  $('#lPeranKu').innerHTML = `Kamu bermain sebagai <b>${esc(Acct.peran || '—')}</b> ${Acct.peran === 'Handoyo' ? '👨‍💻 (suami · programmer)' : Acct.peran === 'Naswa' ? '👩‍🎨 (istri · pelukis)' : ''}`;
-  const box = $('#lInfoDunia'); box.innerHTML = '<p class="muted small">Memeriksa dunia…</p>';
-  const j = await siapaDiDunia();
-  const t = j.terisi || {}; const on = j.online || {}; const m = j.meta || null;
-  const lok = bacaLokal();
-  const hari = m && m.hari ? m.hari : lok ? Math.floor(lok.world.time / 1440) + 1 : null;
-  const onNama = Object.keys(on).map((u) => `${u} (${on[u].peran})`);
   const pasangan = PERAN.find((p) => p !== Acct.peran);
-  box.innerHTML = `
+  $('#lPeranKu').innerHTML = `Kamu <b>${esc(Acct.peran || '—')}</b> ${Acct.peran === 'Handoyo' ? '👨‍💻 suami · programmer' : '👩‍🎨 istri · pelukis'}`;
+  const lok = bacaLokal();
+  const hari = lok && lok.world ? Math.floor(lok.world.time / 1440) + 1 : null;
+  $('#lInfoDunia').innerHTML = `
     <div class="lworld">
-      <b>🏡 ${esc(DUNIA)} · Rumah Handoyo &amp; Naswa</b>
-      <span>Satu-satunya dunia. Terus berjalan selama minimal salah satu dari kalian online — progres disimpan otomatis setiap belasan detik.</span>
-      <span>${hari ? `📅 Terakhir di <b>hari ke-${hari}</b>` : '✨ Dunia masih baru — kalian akan memulai dari hari pertama'}${m && m.savedAt ? ` · tersimpan ${new Date(m.savedAt).toLocaleString('id-ID')}` : ''}</span>
-      <span>👤 Handoyo: <b>${esc(t.Handoyo || 'belum ada')}</b> · 👤 Naswa: <b>${esc(t.Naswa || 'belum ada')}</b></span>
-      <span>${onNama.length ? `🟢 Online sekarang: ${esc(onNama.join(', '))}` : `⚪ Belum ada yang online — ${esc(pasangan)} akan dijalankan komputer sampai pasanganmu masuk`}</span>
+      <b>🏡 Rumah Handoyo &amp; Naswa</b>
+      <span>${hari ? `📅 Terakhir sampai <b>hari ke-${hari}</b>` : '✨ Rumah masih baru — kalian mulai dari hari pertama'}</span>
+      <span>${esc(pasangan)} dijalankan komputer sampai dia ikut masuk. Begitu dia buka, kalian langsung ketemu di rumah yang sama 💞</span>
+      <span id="lSumber" class="muted"></span>
     </div>`;
+  tampilkanSumber();
 }
 $('#lMasuk').addEventListener('click', () => masukKeDunia());
-$('#lGantiPeran').addEventListener('click', async () => {
-  if (!confirm(`Lepas peran ${Acct.peran}? Setelah dilepas kamu bisa memilih lagi, dan pasanganmu bisa mengambil peran ini.`)) return;
-  setStatus('Melepas peran…');
-  try { await lepasPeran(); setStatus(''); await siapaDiDunia(); showPane('peran'); } catch (e) { setStatus(e.message, true); }
+$('#lGantiPeran').addEventListener('click', () => {
+  lupakanPeran(); showPane('peran');
 });
 $('#lReset').addEventListener('click', async () => {
   if (prompt('Ini akan MENGHAPUS progres dunia kalian berdua dan memulai dari hari ke-1. Ketik HAPUS untuk melanjutkan:') !== 'HAPUS') return;
@@ -174,10 +150,11 @@ function siapkanHost(g, net, aku, pasangan, idKu) {
   g.peran = aku; g.pasangan = pasangan; g.duniaKode = DUNIA; g.roomCode = DUNIA; g.peerId = idKu || null;
   g.hh.sims[pasangan].autonomy = true; g.hh.sims[pasangan].dijalankanKomputer = true;
   hostHandlers(g, net, pasangan);
-  duniaLoop(g);
+  if (cloud()) duniaLoop(g);              // tanpa database, tidak ada yang perlu ditanyakan
   g.save(true);
 }
 function hostHandlers(g, net, pasangan) {
+  if (!net) return;                       // main sendiri dulu; pasangan dijalankan komputer
   net.onMsg = (m) => g.onNet(m);
   net.onOpen = () => {
     g.peerOnline = true; g._sent = null;
@@ -202,53 +179,64 @@ function siapkanTamu(g, net, aku, idKu) {
 }
 
 // ---------------- masuk ke dunia ----------------
+//  TANPA DATABASE. Dua pemain, dua identitas koneksi yang sudah pasti:
+//      griyaasri-hn-HNDNS-Handoyo   dan   griyaasri-hn-HNDNS-Naswa
+//  Jadi tidak ada lagi yang perlu ditanyakan ke server soal "siapa yang online".
+//
+//  Aturannya sederhana dan tidak pernah rebutan:
+//   1. Ketuk pintu pasangan. Kalau dia sudah di dalam -> kita jadi tamu.
+//   2. Kalau belum ada -> kita yang buka rumah, lalu menunggu sambil main.
+//  Naswa menunggu sebentar sebelum mengetuk, supaya kalau keduanya membuka
+//  di detik yang sama, Handoyo-lah yang jadi tuan rumah — bukan dua-duanya.
+//
+//  Yang paling penting: TIDAK ADA satu langkah pun di sini yang bisa
+//  menggagalkan masuk. Apa pun yang terjadi dengan jaringan, rumahnya tetap
+//  terbuka dari simpanan di perangkat ini.
 async function masukKeDunia() {
-  setStatus('Menyiapkan dunia…');
-  try { await masukDunia(); } catch (e) { return setStatus(e.message, true); }
   const aku = Acct.peran;
-  if (!aku) return setStatus('Belum punya peran', true);
-  const pasangan = SIM_NAMES.find((n) => n !== aku);
+  if (!aku) return showPane('peran');
+  const pasangan = PERAN.find((n) => n !== aku);
+  const idKu = PREFIX_ID + aku, idPasangan = PREFIX_ID + pasangan;
 
-  // 1 — daftarkan identitas koneksi SENDIRI. Akhiran acak membuat sesi lama
-  //     yang belum dilepas server sinyal tidak pernah menghalangi.
-  const idKu = PREFIX_ID + aku + '-' + Math.random().toString(36).slice(2, 6);
-  const net = new Net(akuUser() || idKu); net.myId = idKu;
-  setStatus('Mendaftarkan sambungan…');
-  let terdaftar = false;
-  for (let c = 0; c < 2 && !terdaftar; c++) {
-    try { await net.daftar(c ? idKu + c : idKu); terdaftar = true; } catch (e) { if (c) { net.destroy(); return masukLewatRelay(aku, pasangan, `Server sinyal tidak bisa dihubungi (${e.message}).`); } }
-  }
+  if (aku === 'Naswa') { setStatus('Menyiapkan rumah…'); await sleep(1500); }
 
-  // 2 — tanya database siapa yang sedang menjalankan dunia
-  setStatus('Memeriksa siapa yang sedang online…');
-  const j = await beat({ peerId: net.peerId, mode: 'p2p', minta: false, hari: 0 });
-  if (!j) { net.destroy(); return setStatus('Database tidak bisa dihubungi. Periksa koneksi internet lalu coba lagi.', true); }
-  const serverLain = j.server && j.server !== akuUser();
-  const idPasangan = serverLain && j.pasangan ? j.pasangan.peerId : null;
+  let net = null;
+  try { net = new Net(aku.toLowerCase()); net.myId = idKu; } catch (e) { net = null; }
 
-  // 3a — pasangan sudah di dalam: kita yang menyambung ke dia
-  if (serverLain && idPasangan) {
-    for (let coba = 0; coba < 3; coba++) {
-      setStatus(`Menyambung ke ${pasangan}…${coba ? ` (percobaan ${coba + 1}/3)` : ''}`);
+  // 1 — ketuk pintu pasangan
+  if (net) {
+    setStatus(`Melihat apakah ${pasangan} sudah di rumah…`);
+    try {
       const hasil = await sambungKe(net, idPasangan, aku);
-      if (hasil === 'penuh') { net.destroy(); return setStatus('Dunia sedang dipegang dua sesi lain. Tutup tab lamamu lalu coba lagi.', true); }
       if (hasil && hasil.t === 'welcome') return mulaiTamu(net, hasil, aku, idKu);
-      await sleep(1200);
-    }
-    net.destroy();
-    return masukLewatRelay(aku, pasangan, `Koneksi langsung ke laptop ${pasangan} diblokir jaringan.`);
+    } catch (e) { /* belum ada / diblokir — kita saja yang buka rumah */ }
   }
 
-  // 3b — belum ada yang menjalankan dunia: kita yang jadi server
-  setStatus('Memuat progres dunia…');
-  const k = await beat({ peerId: net.peerId, mode: 'p2p', minta: true, host: true, hari: 0 });
-  if (k && k.server && k.server !== akuUser() && k.pasangan && k.pasangan.peerId) {
-    // pasangan menang undian di detik yang sama → kita jadi tamu saja
-    const hasil = await sambungKe(net, k.pasangan.peerId, aku);
-    if (hasil && hasil.t === 'welcome') return mulaiTamu(net, hasil, aku, idKu);
+  // 2 — kita yang buka rumah
+  setStatus('Membuka rumah…');
+  if (net && net.peer && net.peer.open && !net.peer.destroyed) {
+    // Peer kita sudah terdaftar waktu mengetuk tadi dan sudah siap menerima
+    // sambungan. Tinggal ganti peran jadi tuan rumah — tidak perlu daftar ulang.
+    net.isHost = true; net.peerId = net.peer.id || idKu;
+  } else {
+    try { net && net.destroy(); } catch (e) { /* abaikan */ }
+    net = new Net(aku.toLowerCase()); net.myId = idKu;
+    let siap = false;
+    for (let c = 0; c < 2 && !siap; c++) {
+      try { await net.daftar(c ? idKu + '-' + Math.random().toString(36).slice(2, 5) : idKu); siap = true; }
+      catch (e) { if (c) { try { net.destroy(); } catch (e2) { /* abaikan */ } net = null; } else await sleep(1200); }
+    }
+  }
+
+  // 3 — kalau sambungan langsung sama sekali tidak bisa dipakai, coba relay
+  //     (hanya kalau database memang dipasang). Kalau tidak ada juga, tetap main.
+  if (!net) {
+    try { if (cloud()) return await masukLewatRelay(aku, pasangan, 'Sambungan langsung tidak bisa dibuka.'); } catch (e) { /* abaikan */ }
+    return mulaiHost(null, aku, pasangan, idKu);
   }
   return mulaiHost(net, aku, pasangan, idKu);
 }
+
 function sambungKe(net, idTujuan, aku) {
   return new Promise((resolve) => {
     let selesai = false; const beres = (v) => { if (!selesai) { selesai = true; resolve(v); } };
@@ -265,10 +253,11 @@ async function mulaiHost(net, aku, pasangan, idKu) {
   if (!data) { const lama = readSave(); if (lama && lama.world) { data = lama; pindahan = true; } }
   const g = start({ mode: 'host', mySims: [aku, 'Oyen', 'Kapi'], net, save: data, gallery: (best && best.gallery) || [] });
   siapkanHost(g, net, aku, pasangan, idKu);
+  const hari = data ? Math.floor(data.world.time / 1440) + 1 : 1;
   g.ui.toast(
     data
-      ? `Dunia dimuat${pindahan ? ' dari simpanan lamamu' : ` dari ${best.dari}`} — hari ke-${Math.floor(data.world.time / 1440) + 1} 💾. Kamu ${aku}, ${pasangan} dijalankan komputer sampai dia masuk.`
-      : `Selamat datang di Griya Asri! Kamu ${aku}. ${pasangan} dijalankan komputer sampai dia masuk 🤖`,
+      ? `Selamat datang kembali — hari ke-${hari} 💾. Kamu ${aku}; ${pasangan} dijalankan komputer sampai dia ikut masuk.`
+      : `Selamat datang di rumah kalian 🏡 Kamu ${aku}; ${pasangan} dijalankan komputer sampai dia ikut masuk.`,
     'good', true,
   );
 }

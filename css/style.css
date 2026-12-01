@@ -580,3 +580,98 @@ body.ada-modal .kam, body.ada-modal .bidik { display: none !important; }
   .kyAksi { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
   .kyTop b { font-size: 15px; }
 }
+
+/* ================================================================
+   TATA LETAK HP
+   Dulu HUD ini cuma tata letak laptop yang dikecilkan: deretan 12 tombol
+   di kanan setinggi 620px, kartu sim, tombol kamera, dan tombol HP semuanya
+   saling menimpa di bagian bawah — pemandangan rumahnya sendiri tinggal
+   sepertiga layar. Di bawah ini tata letak khusus layar sentuh:
+     · pemandangan rumah dapat ruang sebanyak mungkin
+     · semua tombol berada dalam jangkauan satu ibu jari di bagian bawah
+     · deret tombol jadi satu baris yang bisa digeser, bukan menara di kanan
+   ================================================================ */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  /* --- deret aksi: satu baris digeser, menempel di dasar layar --- */
+  .modes {
+    position: fixed; right: 0; left: 0; top: auto;
+    bottom: 0; transform: none;
+    flex-direction: row; gap: 6px;
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom)) 10px;
+    overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    background: linear-gradient(180deg, rgba(10,14,18,0) 0%, rgba(10,14,18,.82) 38%, rgba(10,14,18,.95) 100%);
+    z-index: 9;
+  }
+  .modes::-webkit-scrollbar { display: none; }
+  .modes button {
+    flex: 0 0 auto; width: 58px; min-height: 54px; padding: 7px 0 5px;
+    border-radius: 16px; font-size: 19px;
+  }
+  .modes button span { font-size: 9.5px; letter-spacing: -.01em; }
+
+  /* --- kartu keluarga: lembar yang bisa dilipat, duduk di atas deret aksi --- */
+  .panel {
+    left: 8px; right: 8px; width: auto; max-width: none;
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    max-height: 42vh; overflow-y: auto; overscroll-behavior: contain;
+    padding-right: 54px;                              /* ruang untuk tombol HP di kanan */
+  }
+  .panel.folded { max-height: none; overflow: visible; }
+  .tabc { max-height: 26vh; }
+
+  /* --- tombol kamera tidak perlu di layar sentuh ---
+     geser satu jari = putar, cubit = maju-mundur. Papan arahnya hanya
+     menutupi pemandangan. --- */
+  .kam { display: none !important; }
+
+  /* --- tombol HP: menempel di kanan tepat di atas deret aksi, tidak menimpa
+     kartu hewan peliharaan seperti sebelumnya --- */
+  .phoneBtn { bottom: calc(76px + env(safe-area-inset-bottom)) !important; top: auto !important; right: 10px !important; left: auto !important; width: 46px; height: 46px; font-size: 21px; z-index: 11; }
+
+  /* --- yang lain ikut naik supaya tidak tertimpa deret aksi --- */
+  .buy, .chat { left: 8px; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); }
+  .toasts { top: calc(58px + env(safe-area-inset-top)); width: 94vw; }
+
+  /* --- bar atas dirapatkan jadi satu baris ---
+     Di layar 390px yang muat cuma: jam · kecepatan · uang · menu.
+     Status penyimpanan dipindah ke dalam menu (☰ → Simpan), jadi tidak lagi
+     mendorong saldo keluar layar. --- */
+  .topbar { flex-wrap: nowrap; gap: 5px; padding-left: 7px; padding-right: 7px; }
+  .simpan { display: none !important; }
+  .simpan.bahaya { display: flex !important; }      /* kecuali kalau simpanan bermasalah */
+  .money { flex: 0 0 auto; white-space: nowrap; }
+  .spacer { flex: 1 1 auto; min-width: 0; }
+  .speeds { flex: 0 0 auto; }
+  .clock { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .clock-date { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clock { padding: 3px 9px; } .clock-time { font-size: 17px; }
+  .clock-date { font-size: 9.5px; }
+  .speeds button { min-width: 30px; height: 30px; }
+  .money { font-size: 14px; padding: 0 8px; } .money small { font-size: 9px; }
+  .iconbtn { width: 38px; }
+}
+
+/* layar sangat sempit: nama di tombol disembunyikan, ikonnya saja */
+@media (max-width: 400px) {
+  .modes button { width: 50px; min-height: 48px; font-size: 18px; }
+  .modes button span { display: none; }
+}
+
+/* HP dipegang melintang: layarnya pendek, jadi kartu keluarga dibuat lebih tipis */
+@media (pointer: coarse) and (max-height: 480px) {
+  .panel { max-height: 36vh; bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .tabc { max-height: 20vh; }
+  .modes button { min-height: 46px; width: 52px; padding: 5px 0 4px; }
+  .modes button span { display: none; }
+}
+
+/* kartu pertolongan di dinding catatan ruang bawah tanah — sengaja dibuat
+   paling jelas di seluruh layar, dan sengaja tidak terlihat seperti hiasan game */
+.cttTolong { margin: 16px 0 4px; padding: 14px 16px; border-radius: 16px;
+  background: linear-gradient(180deg, rgba(70,211,107,.14), rgba(70,211,107,.05));
+  border: 1px solid rgba(70,211,107,.42); }
+.cttTolong b { font-family: var(--head); font-size: 17px; color: var(--green); }
+.cttTolong em { display: block; margin-top: 2px; font-style: normal; font-size: 19px; font-weight: 800; letter-spacing: .01em; }
+.cttTolong em b { font-size: 21px; color: var(--text); }
+.cttTolong span { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }

@@ -687,6 +687,12 @@ export class UI {
       ${CATATAN.map((t) => `<p class="cttB">${esc(t)}</p>`).join('')}
       <p class="cttAkhir">Di bawah dinding ini ada satu kertas yang paling baru, tulisannya paling rapi:<br>
       <b>"Ruangan ini aku buat supaya bisa keluar darinya. Kalau kamu sedang di dalam yang seperti ini — bicaralah ke seseorang. Tidak harus pintar menjelaskan. Cukup bilang: aku sedang tidak baik."</b></p>
+      <div class="cttTolong">
+        <b>Healing 119</b>
+        <em>telepon <b>119</b>, lalu tekan <b>8</b></em>
+        <span>Layanan kesehatan jiwa Kemenkes. Buka 24 jam, yang mengangkat psikolog klinis.
+        Ini nomor sungguhan, di luar permainan — untuk kamu yang memegang HP-nya sekarang.</span>
+      </div>
       <div class="mbtns row"><button class="btn ghost" data-close>Naik ke atas</button></div></div>`, 'wide');
   }
   openMenu() {

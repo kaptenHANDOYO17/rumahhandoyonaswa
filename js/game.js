@@ -117,13 +117,29 @@ export class Game {
       if (Array.isArray(v)) { for (const x of v) tandai(x, dalam + 1); return; }
       if (typeof v === 'object') for (const k of Object.keys(v)) { if (k === 'root') continue; tandai(v[k], dalam + 1); }
     };
-    for (const d of [this.W.roof, this.W.floor2, this.W.plafon, this.W.stairs, ...(this.W.walls || []).map((w) => w.g), this.W.rain, this.W.clouds]) if (d && d.traverse) d.traverse((o) => { o.userData.dinamis = true; });
+    // PENTING: tanda `dinamis` cukup dipasang di AKAR grup, tidak di setiap anak.
+    // gabungStatis() sudah menelusuri ke atas sampai scene, jadi anak-anaknya tetap
+    // ikut terlindungi. Dulu tandanya dipasang ke semua anak, dan akibatnya 74%
+    // mesh di dunia ini tidak pernah bisa digabung sama sekali.
+    const akarDinamis = [this.W.roof, this.W.floor2, this.W.plafon, this.W.stairs,
+      ...(this.W.walls || []).map((w) => w.g), this.W.rain, ...(this.W.clouds || [])];
+    for (const d of akarDinamis) if (d && d.isObject3D) d.userData.dinamis = true;
     for (const fx of [this.townFX, this.padangFX, this.sawahFX, this.seasonFX, this.svcFX, this.polishFX, this.pantiFX, this.bawahFX, this.eleganFX]) tandai(fx);
-    // Ruang bawah tanah harus tetap utuh sebagai satu grup yang bisa
+    // Ruang bawah tanah & upgrade elegansi tetap utuh sebagai grup yang bisa
     // disembunyikan/ditampilkan — jangan ikut digabung ke mesh statis.
-    this.bawahFX.root.traverse((o) => { o.userData.dinamis = true; });
-    this.eleganFX.root.traverse((o) => { o.userData.dinamis = true; });   // bisa dinyalakan/dimatikan sesuai upgrade
+    if (this.bawahFX && this.bawahFX.root) this.bawahFX.root.userData.dinamis = true;
+    if (this.eleganFX && this.eleganFX.root) this.eleganFX.root.userData.dinamis = true;   // sesuai upgrade
     for (const L of this.W.interiorLights || []) if (L.lamp) L.lamp.userData.dinamis = true;
+
+    // Lalu leburkan isi tiap grup itu SENDIRI-SENDIRI. Grupnya tetap bisa
+    // disembunyikan seperti biasa, tapi isinya jadi satu mesh per jenis permukaan.
+    // Hujan, awan, dan tangga dilewati: bagiannya dianimasikan satu per satu.
+    const lebur = [this.W.roof, this.W.floor2, this.W.plafon, ...(this.W.walls || []).map((w) => w.g),
+      this.pantiFX && this.pantiFX.root, this.bawahFX && this.bawahFX.root,
+      ...Object.values((this.eleganFX && this.eleganFX.grup) || {}).filter((g) => g && /fasad/.test(g.name || '')),
+      this.town, this.padangFX && this.padangFX.root, this.sawahFX && this.sawahFX.root];
+    this.dalamDigabung = 0;
+    for (const g of lebur) { if (!g || !g.traverse) continue; try { this.dalamDigabung += gabungGrup(g); } catch (e) { /* biarkan apa adanya */ } }
     this.statisDigabung = gabungStatis(this.scene);        // satukan hiasan statis → draw call turun drastis
     this.duniaFX = buildDunia(this.scene); this.satwaFX = buildSatwa(this.scene);
     this.bayanganDimatikan = matikanBayanganJauh(this.scene);   // bayangan hanya dihitung di sekitar rumah this.svcFX = buildServiceFX(this); this.texCache = new Map(); this.typeOf = (t) => TYPES[t];
@@ -412,9 +428,15 @@ export class Game {
       let dy = s.yaw - R.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); R.rotation.y += dy * Math.min(1, dt * (s.moving ? 14 : 8));
       m.seatH = s.seatH;
       m.setProp(s.species === 'capy' && s.hat > hh.world.time ? 'orange' : s.prop);
-      R.visible = !s.hidden && (s.lvl || 0) <= this.viewLvl && !(this.pov && n === this.active)
+      // Tetangga yang jauh dari kamera tidak digambar dan tidak dianimasikan.
+      // Keluarga sendiri & hewan peliharaan selalu tampil berapa pun jaraknya.
+      const batasJauh = this.q && this.q.low ? 26 : 50;
+      const jauh = !s.isPet && !this.mySims.includes(n)
+        && Math.hypot(s.x - this.camera.position.x, s.z - this.camera.position.z) > batasJauh;
+      R.visible = !s.hidden && !jauh && (s.lvl || 0) <= this.viewLvl && !(this.pov && n === this.active)
         && (!hh.world.diBawah || (hh.world.diBawahSiapa || []).includes(n));
       m.ring.visible = n === this.active && !s.hidden;
+      if (!R.visible) continue;                       // hemat: lewati animasi yang tak terlihat
       const walking = s.anim === 'walk' || s.anim === 'jog' || s.anim === 'push' || s.anim === 'carry';
       const animDt = walking ? dt * (s.moving ? Math.min(Math.max(mul, 1), 6) : 0.0001) : dt * Math.min(Math.max(mul, 1), 2.5);
       m.update(animDt, walking && !s.moving ? 'idle' : s.anim);
@@ -468,9 +490,34 @@ export class Game {
       L.lamp.material.emissiveIntensity = (night || rain || dalamRuang) && pw ? 1.4 : 0;
     }
     for (const L of W.streetLamps) { if (L.isLight) L.intensity = night ? 18 : 0; else if (L.material) { L.material.emissive && L.material.emissive.set('#ffd27a'); L.material.emissiveIntensity = night ? 2 : 0; } }
+    this.hematLampu();
     W.glassMat.emissiveIntensity = night && pw ? 0.55 : 0;
     W.rain.visible = w.weather === 'hujan' || w.weather === 'badai';
     this.renderer.toneMappingExposure = 0.95 + (1 - dayF) * 0.25;
+  }
+
+  // ---------------- hemat lampu ----------------
+  //  three.js menjalankan SETIAP lampu yang `visible` di dalam shader, untuk setiap
+  //  piksel — walau kekuatannya 0. Siang hari ada 30 lampu mati yang tetap dihitung,
+  //  dan itulah yang paling membuat HP berat. Di sini lampu yang padam benar-benar
+  //  dimatikan, dan di HP hanya beberapa lampu terdekat yang dibiarkan hidup.
+  hematLampu() {
+    const W = this.W, hp = !!(this.q && this.q.low);
+    const BATAS = hp ? 4 : 12;                 // lampu titik aktif paling banyak
+    const semua = [];
+    for (const L of W.interiorLights || []) if (L.light) semua.push(L.light);
+    for (const L of W.streetLamps || []) if (L.isLight) semua.push(L);
+    const hidup = [];
+    for (const l of semua) {
+      const nyala = l.intensity > 0.01;
+      if (!nyala) { if (l.visible) l.visible = false; continue; }
+      hidup.push(l);
+    }
+    if (hidup.length <= BATAS) { for (const l of hidup) if (!l.visible) l.visible = true; return; }
+    const c = this.camera.position;
+    for (const l of hidup) l.__d = l.position.distanceToSquared(c);
+    hidup.sort((a, b) => a.__d - b.__d);
+    for (let i = 0; i < hidup.length; i++) { const tampil = i < BATAS; if (hidup[i].visible !== tampil) hidup[i].visible = tampil; }
   }
 
   setWallMode(m) { this.wallMode = m; this.W.roof.visible = m === 'roof'; }

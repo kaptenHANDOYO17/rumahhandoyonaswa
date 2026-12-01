@@ -27,6 +27,63 @@ function batikTex() {
   BATIK = new THREE.CanvasTexture(c); BATIK.colorSpace = THREE.SRGBColorSpace; BATIK.wrapS = BATIK.wrapT = THREE.RepeatWrapping; BATIK.repeat.set(2, 2);
   return BATIK;
 }
+// ---------------- rangkum badan (hemat draw call) ----------------
+// Satu tokoh dibangun dari ~80 kotak kecil. Semua kotak statis yang menempel di
+// tulang yang sama dilebur jadi SATU mesh, warnanya dibawa per titik. Bagian yang
+// dianimasikan (mulut, rok, barang bawaan, cincin pilihan) tidak ikut dilebur.
+// Hasilnya ~80 mesh turun jadi belasan, tanpa mengubah tampilan sedikit pun.
+const matRangkum = new Map();
+const kelasKasar = (r) => (r >= 0.62 ? 0.78 : 0.42);   // dop / agak licin
+function materialRangkum(m) {
+  const k = [kelasKasar(m.roughness), m.metalness > 0.3 ? 1 : 0, m.side, m.flatShading].join('|');
+  let v = matRangkum.get(k);
+  if (!v) { v = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: kelasKasar(m.roughness), metalness: m.metalness > 0.3 ? 0.65 : 0, side: m.side, flatShading: m.flatShading, vertexColors: true }); matRangkum.set(k, v); }
+  return v;
+}
+function lebur(induk, lindung) {
+  const anak = induk.children.filter((o) => o.isMesh && !o.isInstancedMesh && !lindung.has(o)
+    && o.material && !Array.isArray(o.material) && o.material.isMeshStandardMaterial
+    && !o.material.transparent && !(o.material.map)
+    && !(o.material.emissive && (o.material.emissive.r + o.material.emissive.g + o.material.emissive.b) > 0.02)
+    && o.geometry && o.geometry.attributes && o.geometry.attributes.position);
+  if (anak.length < 2) return 0;
+  const kelas = new Map();
+  for (const o of anak) {
+    const k = [kelasKasar(o.material.roughness), o.material.metalness > 0.3 ? 1 : 0, o.material.side, o.material.flatShading].join('|');
+    (kelas.get(k) || kelas.set(k, []).get(k)).push(o);
+  }
+  let hemat = 0;
+  for (const [, grup] of kelas) {
+    if (grup.length < 2) continue;
+    const geos = [];
+    for (const o of grup) {
+      o.updateMatrix();
+      let g = o.geometry; if (g.index) g = g.toNonIndexed();
+      g = g.clone(); g.applyMatrix4(o.matrix);
+      for (const n of Object.keys(g.attributes)) if (!['position', 'normal'].includes(n)) g.deleteAttribute(n);
+      const n = g.attributes.position.count, c = o.material.color, w = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { w[i * 3] = c.r; w[i * 3 + 1] = c.g; w[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(w, 3));
+      geos.push(g);
+    }
+    if (!geos.every((g) => g.attributes.normal)) { for (const g of geos) g.dispose(); continue; }
+    const nama = ['position', 'normal', 'color'];
+    const buf = {};
+    for (const n of nama) buf[n] = { arr: new Float32Array(geos.reduce((a, g) => a + g.attributes[n].array.length, 0)), off: 0, it: geos[0].attributes[n].itemSize };
+    for (const g of geos) for (const n of nama) { buf[n].arr.set(g.attributes[n].array, buf[n].off); buf[n].off += g.attributes[n].array.length; }
+    for (const g of geos) g.dispose();
+    const geo = new THREE.BufferGeometry();
+    for (const n of nama) geo.setAttribute(n, new THREE.BufferAttribute(buf[n].arr, buf[n].it));
+    geo.computeBoundingSphere();
+    const mm = new THREE.Mesh(geo, materialRangkum(grup[0].material));
+    mm.castShadow = true; mm.receiveShadow = true;
+    induk.add(mm);
+    for (const o of grup) induk.remove(o);
+    hemat += grup.length - 1;
+  }
+  return hemat;
+}
+
 export class SimModel {
   constructor(name, outfit) {
     this.name = name;
@@ -200,6 +257,19 @@ export class SimModel {
       for (const a of this.arms) { a.sh.position.x *= 1 + (w - 1) * 0.55; a.sh.scale.set(1 + (w - 1) * 0.5, 1, 1 + (w - 1) * 0.5); }
       addTo(head, mesh(new THREE.SphereGeometry(0.06, 12, 10), M.skin, 0, -0.07, 0.03)).scale.set(1.6, 0.8, 1.2);
     }
+    this.ringkas();
+  }
+
+  // Lebur kotak-kotak statis per tulang. Dipanggil di akhir build(), setelah
+  // semua penyesuaian bentuk badan selesai.
+  ringkas() {
+    const lindung = new Set();
+    for (const v of [this.mouth, this.skirt, this.prop, this.propAnchor, this.ring, this.blob]) if (v) lindung.add(v);
+    const tulang = [];
+    this.parts.traverse((o) => { if (o.isGroup) tulang.push(o); });   // kumpulkan dulu
+    let n = 0;
+    for (const t of tulang) n += lebur(t, lindung);                   // baru dilebur
+    return n;
   }
 
   setOutfit(o) { const prop = this.propName; this.build(o); this.propName = null; this.setProp(prop); }

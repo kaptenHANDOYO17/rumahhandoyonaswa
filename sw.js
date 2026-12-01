@@ -5,7 +5,7 @@
 //  · /api/* SELALU lewat jaringan — progres & multiplayer tidak boleh basi.
 //  · Versi dinaikkan tiap rilis supaya pemain otomatis dapat versi terbaru.
 // ============================================================
-const VERSI = 'griya-asri-v12';
+const VERSI = 'griya-asri-v13';
 const INTI = [
   './', './index.html', './manifest.webmanifest',
   './css/style.css',
@@ -41,16 +41,22 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const c = await caches.open(VERSI);
     const simpanan = await c.match(req, { ignoreSearch: true });
-    // Jaringan dulu untuk dokumen & modul (supaya pembaruan cepat terpakai),
-    // tapi jatuh ke simpanan kalau sedang offline.
     const dariJaringan = fetch(req).then((r) => {
       if (r && r.ok && r.type === 'basic') c.put(req, r.clone()).catch(() => {});
       return r;
     }).catch(() => null);
+
+    // Halaman utama: JARINGAN DULU. Dulu bagian ini mengambil dari simpanan
+    // lebih dulu, jadi pembaruan game baru terpakai setelah dibuka dua kali —
+    // dan kalau sedang tidak ada internet, tetap jatuh ke simpanan.
+    if (req.mode === 'navigate') {
+      const r = await dariJaringan;
+      return r || simpanan || (await c.match('./index.html')) || Response.error();
+    }
+    // Sisanya: pakai simpanan supaya terbuka seketika, sambil diam-diam
+    // memperbarui simpanan untuk bukaan berikutnya.
     if (simpanan) { dariJaringan.catch(() => {}); return simpanan; }
     const r = await dariJaringan;
-    if (r) return r;
-    if (req.mode === 'navigate') return (await c.match('./index.html')) || Response.error();
-    return Response.error();
+    return r || Response.error();
   })());
 });

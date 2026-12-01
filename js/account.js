@@ -53,6 +53,24 @@ async function localAuth(a, user, pin) {
 function localPeranSet(user, peran) { const U = lsGet(LS_AKUN) || {}; if (!U[user]) U[user] = {}; U[user].peran = peran; lsSet(LS_AKUN, U); }
 const localTerisi = () => { const U = lsGet(LS_AKUN) || {}; const t = {}; for (const u in U) if (U[u].peran) t[U[u].peran] = u; return t; };
 
+// ---------------- tanpa login: peran = identitas ----------------
+//  Dunia ini cuma dimainkan berdua, jadi tidak perlu akun sama sekali.
+//  Perangkat ini memilih "aku Handoyo" atau "aku Naswa" sekali, dan pilihan itu
+//  disimpan di perangkat. Peran itulah identitasnya — tidak mungkin tertukar.
+export function pakaiPeran(peran) {
+  if (!PERAN.includes(peran)) throw new Error('Peran tidak dikenal');
+  Acct.peran = peran;
+  Acct.session = { user: peran.toLowerCase(), peran, local: true, sejak: Date.now() };
+  lsSet(LS_SESS, Acct.session);
+  localPeranSet(Acct.session.user, peran);
+  return peran;
+}
+export const peranTersimpan = () => { const s = lsGet(LS_SESS); return (s && s.peran) || null; };
+export function lupakanPeran() {
+  Acct.peran = null; Acct.session = null;
+  try { localStorage.removeItem(LS_SESS); } catch (e) { /* abaikan */ }
+}
+
 export async function auth(a, user, pin) {
   user = String(user || '').toLowerCase().trim();
   const s = Acct.db ? { ...(await api(a, { user, pin })), local: false } : await localAuth(a, user, String(pin || ''));

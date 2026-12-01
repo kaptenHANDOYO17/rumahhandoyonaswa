@@ -235,9 +235,23 @@ function keNonIndeks(g) {
   }
   return out;
 }
+// Tanda tangan material: dua material yang tampilannya sama persis dapat kunci
+// yang sama, walau instancenya berbeda. Ini kuncinya supaya penggabungan bekerja —
+// sebelumnya dikunci pakai material.uuid, dan karena banyak material dibuat ulang
+// (bukan lewat cache M()), 91% perabot tidak pernah ikut digabung.
+const sidikMaterial = (m) => [
+  m.type, m.color ? m.color.getHexString() : '-', m.roughness, m.metalness,
+  m.emissive ? m.emissive.getHexString() : '-', m.emissiveIntensity,
+  m.transparent, m.opacity, m.map ? m.map.uuid : '-', m.side, m.flatShading, m.vertexColors,
+].join('|');
+
+// Ukuran petak penggabungan (meter). Benda digabung per-petak supaya hasil
+// gabungannya tetap bisa dibuang dari layar saat berada di luar pandangan kamera.
+const PETAK = 30;
+
 export function gabungStatis(scene, zona = null) {
-  const kandidat = new Map();                       // material.uuid → { m, geos[] }
-  const buang = [];
+  const kandidat = new Map();                       // sidik+petak → { m, geos[], objs[] }
+  const p = new THREE.Vector3();
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isPoints || o.isSprite) return;
@@ -245,24 +259,25 @@ export function gabungStatis(scene, zona = null) {
     if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
     if (Array.isArray(o.material) || !o.material || o.material.transparent) return;
     if (o.userData.ground || o.userData.lawn || bercahaya(o.material)) return;
-    if (zona) { const p = new THREE.Vector3(); o.getWorldPosition(p);
-      if (Math.abs(p.x) <= zona.x && p.z >= zona.zMin && p.z <= zona.zMax) return; }
+    o.getWorldPosition(p);
+    if (zona && Math.abs(p.x) <= zona.x && p.z >= zona.zMin && p.z <= zona.zMax) return;
     let par = o.parent, aman = true;
     while (par && par !== scene) { if (par.userData.objId != null || par.userData.simName || par.userData.dinamis) { aman = false; break; } par = par.parent; }
     if (!aman) return;
-    const key = o.material.uuid;
-    const slot = kandidat.get(key) || { m: o.material, geos: [] };
+    const key = sidikMaterial(o.material) + '#' + Math.floor(p.x / PETAK) + ',' + Math.floor(p.z / PETAK);
+    const slot = kandidat.get(key) || { m: o.material, geos: [], objs: [] };
     const g = keNonIndeks(o.geometry).clone(); g.applyMatrix4(o.matrixWorld);
     for (const nama of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(nama)) g.deleteAttribute(nama);
-    slot.geos.push(g); kandidat.set(key, slot); buang.push(o);
+    slot.geos.push(g); slot.objs.push(o); kandidat.set(key, slot);
   });
   let digabung = 0;
   for (const [, slot] of kandidat) {
-    if (slot.geos.length < 4) continue;                                   // tidak perlu digabung
+    if (slot.geos.length < 4) { for (const g of slot.geos) g.dispose(); continue; }
     const total = {}; const punyaUV = slot.geos.every((g) => g.attributes.uv), punyaN = slot.geos.every((g) => g.attributes.normal);
     for (const nama of ['position', ...(punyaN ? ['normal'] : []), ...(punyaUV ? ['uv'] : [])]) total[nama] = slot.geos.reduce((a, g) => a + g.attributes[nama].array.length, 0);
     const buf = {}; for (const nama in total) buf[nama] = { arr: new Float32Array(total[nama]), off: 0, it: slot.geos[0].attributes[nama].itemSize };
-    for (const g of slot.geos) for (const nama in buf) { const a = g.attributes[nama].array; buf[nama].arr.set(a, buf[nama].off); buf[nama].off += a.length; g.dispose(); }
+    for (const g of slot.geos) for (const nama in buf) { const a = g.attributes[nama].array; buf[nama].arr.set(a, buf[nama].off); buf[nama].off += a.length; }
+    for (const g of slot.geos) g.dispose();
     const geo = new THREE.BufferGeometry();
     for (const nama in buf) geo.setAttribute(nama, new THREE.BufferAttribute(buf[nama].arr, buf[nama].it));
     geo.computeBoundingSphere();
@@ -271,12 +286,12 @@ export function gabungStatis(scene, zona = null) {
     const dekatRumah = Math.abs(c.x) < 26 && c.z > -16 && c.z < 24;
     mesh.castShadow = dekatRumah;                      // hiasan jauh tidak ikut menghitung bayangan
     mesh.receiveShadow = true; mesh.userData.gabungan = true; mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     scene.add(mesh); digabung += slot.geos.length;
-    for (const o of buag_filter(buang, slot.m)) { if (o.parent) o.parent.remove(o); }
+    for (const o of slot.objs) if (o.parent) o.parent.remove(o);
   }
   return digabung;
 }
-function buag_filter(buang, mat) { return buang.filter((o) => o.material === mat); }
 
 // ---------------- tingkat detail (hemat beban di HP) ----------------
 // 0 = penuh, 1 = sedang (kejauhan dipangkas), 2 = hemat (hanya sekitar rumah)
@@ -317,6 +332,25 @@ export function setDetailDunia(D, scene, level) {
 
 // ---------------- gabungkan sub-mesh satu perabot (hemat draw call) ----------------
 // Hanya untuk perabot yang tidak punya bagian animasi (userData.P kosong).
+// Material bersama untuk hasil gabungan berwarna-titik. Semua perabot dengan
+// kelas permukaan yang sama (kekasaran, kilau, tekstur) memakai SATU material ini,
+// warnanya dibawa tiap titik. Satu kursi yang tadinya 12 mesh jadi 1.
+const matTitik = new Map();
+function materialTitik(m) {
+  const kunci = [m.type, m.roughness, m.metalness, m.map ? m.map.uuid : '-', m.side, m.flatShading].join('|');
+  let v = matTitik.get(kunci);
+  if (!v) {
+    v = new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: m.roughness, metalness: m.metalness,
+      map: m.map || null, side: m.side, flatShading: m.flatShading, vertexColors: true,
+    });
+    matTitik.set(kunci, v);
+  }
+  return v;
+}
+// kelas permukaan: dua material boleh dilebur jadi satu mesh kalau hanya warnanya yang beda
+const kelasPermukaan = (m) => [m.type, m.roughness, m.metalness, m.map ? m.map.uuid : '-', m.side, m.flatShading].join('|');
+
 export function gabungGrup(grup) {
   if (!grup || !grup.children || !grup.children.length) return 0;
   const P = (grup.userData && grup.userData.P) || {};
@@ -329,34 +363,41 @@ export function gabungGrup(grup) {
     if (typeof v === 'object') for (const k of Object.keys(v)) tandaiKecuali(v[k], d + 1);
   };
   tandaiKecuali(P);
-  const peta = new Map(); const buang = [];
+  const peta = new Map();
   grup.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(grup.matrixWorld).invert();
+  const tmp = new THREE.Matrix4();
   grup.traverse((o) => {
     if (o === grup || !o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.material) return;
     if (kecuali.has(o) || o.userData.dinamis) return;
     if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
     if (o.material.transparent || bercahaya(o.material)) return;
-    const key = o.material.uuid; const slot = peta.get(key) || { m: o.material, geos: [] };
+    const key = kelasPermukaan(o.material);
+    const slot = peta.get(key) || { m: o.material, geos: [], objs: [] };
     const g = keNonIndeks(o.geometry).clone();
-    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    g.applyMatrix4(tmp.multiplyMatrices(inv, o.matrixWorld));
     for (const nama of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(nama)) g.deleteAttribute(nama);
-    slot.geos.push(g); peta.set(key, slot); buang.push(o);
+    // warna material dipindah ke tiap titik (nilainya sudah linear di dalam three)
+    const n = g.attributes.position.count, c = o.material.color, warna = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { warna[i * 3] = c.r; warna[i * 3 + 1] = c.g; warna[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(warna, 3));
+    slot.geos.push(g); slot.objs.push(o); peta.set(key, slot);
   });
   let hemat = 0;
   for (const [, slot] of peta) {
-    if (slot.geos.length < 2) continue;
+    if (slot.geos.length < 2) { for (const g of slot.geos) g.dispose(); continue; }
     const punyaUV = slot.geos.every((g) => g.attributes.uv), punyaN = slot.geos.every((g) => g.attributes.normal);
-    const nama = ['position', ...(punyaN ? ['normal'] : []), ...(punyaUV ? ['uv'] : [])];
+    const nama = ['position', ...(punyaN ? ['normal'] : []), ...(punyaUV ? ['uv'] : []), 'color'];
     const buf = {}; for (const n of nama) buf[n] = { arr: new Float32Array(slot.geos.reduce((a, g) => a + g.attributes[n].array.length, 0)), off: 0, it: slot.geos[0].attributes[n].itemSize };
     for (const g of slot.geos) for (const n of nama) { buf[n].arr.set(g.attributes[n].array, buf[n].off); buf[n].off += g.attributes[n].array.length; }
+    for (const g of slot.geos) g.dispose();
     const geo = new THREE.BufferGeometry();
     for (const n of nama) geo.setAttribute(n, new THREE.BufferAttribute(buf[n].arr, buf[n].it));
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, slot.m); mesh.castShadow = true; mesh.receiveShadow = true;
+    const mesh = new THREE.Mesh(geo, materialTitik(slot.m)); mesh.castShadow = true; mesh.receiveShadow = true;
     mesh.userData.objId = grup.userData.objId; grup.add(mesh);
     hemat += slot.geos.length - 1;
-    for (const o of buang) if (o.material === slot.m && o.parent) o.parent.remove(o);
+    for (const o of slot.objs) if (o.parent) o.parent.remove(o);
   }
   return hemat;
 }

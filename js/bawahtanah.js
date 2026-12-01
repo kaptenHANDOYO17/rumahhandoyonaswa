@@ -15,6 +15,14 @@
 //
 //  Berada di dalam terlalu lama membuat suasana hati turun; naik ke atas
 //  dan memeluk pasangan memulihkannya.
+//
+//  CATATAN UNTUK SIAPA PUN YANG MENGUBAH BERKAS INI:
+//  Ruangan ini sengaja TIDAK memuat cara, alat, maupun gambaran menyakiti diri,
+//  dan tidak membuat keadaan di dasar terlihat indah atau layak ditinggali.
+//  Yang ada di sini: pengakuan bahwa rasanya memang seberat itu, satu titik
+//  terang di tiap kanvas, pintu yang tidak pernah dikunci, dan nomor bantuan
+//  yang betul-betul bisa dihubungi (Healing 119 — telepon 119 lalu tekan 8).
+//  Tolong jangan tambahkan yang pertama, dan jangan hapus yang kedua.
 // ============================================================
 import * as THREE from 'three';
 import { TYPES, MOODLETS, PI } from './data.js';
@@ -64,6 +72,11 @@ export const CATATAN = [
   '"Kalau kamu membaca ini dan merasa dikenali: kamu tidak sedang mengada-ada."',
   '"Tulisan ini aku buat waktu sedang di dasar. Aku sudah naik. Itu bisa terjadi."',
   '— N., di ruangan ini, pukul tiga pagi',
+  '',
+  'Di paling bawah, ditempel dengan selotip, kertas yang tintanya paling baru:',
+  '"Kalau kamu membaca ini jam tiga pagi dan kepalamu sedang menyuruhmu menyerah — berhenti membaca dulu. Angkat telepon di sudut sana, telepon 119, lalu tekan 8."',
+  '"Namanya Healing 119. Buka 24 jam, yang mengangkat psikolog beneran, dan kamu tidak perlu tahu mau bilang apa dulu. Aku juga dulu tidak tahu. Aku cuma bilang: saya sedang tidak baik."',
+  '"Ruangan ini aku buat supaya bisa ditinggalkan. Pintunya di sana, dan tidak pernah dikunci."',
 ];
 
 const isH = (c) => c.sim.species === 'human';
@@ -80,7 +93,7 @@ Object.assign(INTER, {
   dudukPutih: { label: 'Duduk di kursi menghadap tembok', icon: '🪑',
     build: (c) => ({ steps: [{ target: { obj: c.obj.id, kind: 'seat' }, anim: 'sit', dur: 45, label: 'Duduk diam', eff: { fun: -0.4, social: -0.5 },
       onDone: (x) => { x.sim.mood('beratSendiri');
-        x.g.toast('Tidak ada apa-apa di tembok itu. Justru itu yang membuat betah terlalu lama.', 'info', true); } }] }) },
+        x.g.toast('Tidak ada apa-apa di tembok itu — dan diam di depannya bikin waktu hilang tanpa terasa. Naswa menulis di belakang kursi: "kalau kamu sadar sudah lama duduk di sini, itu tandanya berdiri."', 'info', true); } }] }) },
   dengarTetes: { label: 'Dengarkan tetesan air', icon: '💧',
     build: (c) => ({ steps: [{ target: tgt(c), anim: 'idle', dur: 20, label: 'Mendengarkan tetesan', snd: 'tetes',
       onDone: (x) => { x.sim.xp('logika', 6);
@@ -97,7 +110,7 @@ Object.assign(INTER, {
       onDone: (x) => {
         x.sim.clearMood && x.sim.clearMood('beratSendiri');
         x.sim.mood('ditemani'); x.g.addFam(12); x.g.sfx('good');
-        x.g.toast('☎️ Terdengar suara rekaman Naswa sendiri: "Kalau kamu sudah lama di bawah sini — naiklah. Ada orang di atas yang menunggu kamu. Itu intinya karya ini."', 'good', true);
+        x.g.toast('☎️ Terdengar rekaman suara Naswa sendiri: "Kalau kamu sudah lama di bawah sini — naiklah. Ada orang di atas yang menunggu kamu. Itu intinya karya ini." Di badan telepon ditempel kertas kecil, tulisan tangan Naswa: TELEPON 119 — LALU TEKAN 8. Healing 119, buka 24 jam, yang mengangkat psikolog. Di bawahnya: "Nomor ini bukan hiasan. Aku pernah memakainya."', 'good', true);
         x.g.teleponHangat && x.g.teleponHangat();
       } }] }) },
 });
